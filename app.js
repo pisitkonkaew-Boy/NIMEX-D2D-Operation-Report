@@ -1641,7 +1641,7 @@ function scorecardExportRows(curRecords, prevRecords){
   const mkRow = (label, cur, prev, isPct, isCurrency, small, indent) => {
     const delta = (cur!==null && prev!==null) ? cur-prev : null;
     const up = delta!==null && delta>0.001, down = delta!==null && delta<-0.001;
-    const color = up ? '#0E9F6E' : (down ? '#D8394C' : '#9AA9C4');
+    const color = up ? '#1d57b8' : (down ? '#D8394C' : '#9AA9C4');
     const arrow = up ? '▲' : (down ? '▼' : '▬');
     const deltaStr = delta===null ? '–' : `${arrow} ${isPct ? Math.abs(delta).toFixed(1)+'pt' : (isCurrency?'฿'+fmtNum(Math.abs(delta)):fmtNum(Math.abs(delta)))}`;
     const pctChange = (prev && prev!==0 && delta!==null) ? delta/Math.abs(prev)*100 : null;
@@ -1698,7 +1698,7 @@ async function exportComparePNG(){
     rows.sort((a,b)=> Math.abs(b.delta)-Math.abs(a.delta));
     return rows.slice(0,8).map(r=>{
       const up = r.delta>0.001, down = r.delta<-0.001;
-      const color = up ? '#0E9F6E' : (down ? '#D8394C' : '#9AA9C4');
+      const color = up ? '#1d57b8' : (down ? '#D8394C' : '#9AA9C4');
       const arrow = up ? '▲' : (down ? '▼' : '▬');
       return [
         { text: r.label, bold:true },
@@ -3533,11 +3533,21 @@ function xSheets(){
 function xStamp(){ const f = getFilters(); let s = 'NIMEX-D2D-' + periodStamp(); if(f.zone) s += '-Zone' + (ZONE_ORDER.indexOf(f.zone)+1); if(f.dc) s += '-DC' + f.dc; if(f.product) s += '-' + f.product; return s; }
 
 /* ---------- the share sheet ---------- */
+/* ผลราย DC (A4 แนวตั้ง): ใช้ xLevelRows('dc') / computeKpiSet เดิม ไม่คำนวณใหม่ */
+async function dcPageList(keys){
+  const f = getFilters(), K = computeKpiSet(f), R = xLevelRows('dc'), pl = xPeriodLabels(), lg = await xLogo(), num = v => typeof v === 'number' && isFinite(v) ? v : null;
+  const th = perIsActive(f) ? ({ day:'ประจำวัน', week:'ประจำสัปดาห์', month:'ประจำเดือน' }[PER.kind] || '') : 'ช่วงวันที่';
+  return keys.map(k => ({ file:'DC-' + k, sys:'D2D Operation Report', kpi:{ name:XIND[k].t, dim:xScopeLabel(), unit:'%', dec:2, dir:XIND[k].low ? -1 : 1, target: TARGETS[k] != null ? TARGETS[k] : '', critTxt: TARGETS[k] != null ? 'เป้า ≥ ' + TARGETS[k] + '%' : '' },
+    period:{ th, label:pl.cur, prev:pl.prev }, total:{ v: k === 'cancel' ? null : num(K.overall[k]), pv: k === 'cancel' || !K.prev ? null : num(K.prev[k]) },
+    rows: R.map(r => ({ name:r.label, v:num(xVal(r, k)), n:xN(r, k), pv:num(xPrevVal(r, k)) })), unitN: k === 'cancel' ? 'บิล' : 'บิล', logo:lg, fontCss:document.getElementById('fontcss').textContent }));
+}
+function nxdcBox(){ if(!window.NXDC) return; const b = document.querySelector('#xModal [data-x="xlsx"]'); if(b) NXDC.ui(b.parentElement, { kpis:['kpi1','kpi2','kpi3','cancel'].map(k => [k, XIND[k].t]), build:dcPageList, save:saveBlob, stamp:xStamp, say:xSay }); }
 function openExport(){
   document.getElementById('xChecks').innerHTML = XSECS.map(([k,t])=>`<label><input type="checkbox" data-xsec="${k}"${xPicked.has(k)?' checked':''}> ${t}</label>`).join('');
   document.getElementById('xText').value = xSummaryText();
   document.getElementById('xMsg').textContent = `${xPeriodLabels().cur} · ${xScopeLabel()}`;
   document.getElementById('xModal').classList.add('show');
+  nxdcBox();
 }
 const xSay = m => { document.getElementById('xMsg').textContent = m; };
 async function doExport(a){
@@ -3705,7 +3715,7 @@ renderAll = function(){ __renderAllFit(); try{ fitTables(); }catch(e){ console.e
    - In exports, change vs the previous period: better = green, worse = red; no previous period -> "ไม่มีช่วงก่อนหน้า".
    - Best/worst lists only rank DCs / regions with at least XMIN bills (small DCs swing too much); bill counts are shown. */
 const XMIN = 20;
-const XG = { good:'#1e9e5a', bad:'#c0392b', goodOnNavy:'#7ee2a8', badOnNavy:'#ff9aa9', flat:'#8a9ab5' };
+const XG = { good:'#1d57b8', bad:'#c0392b', goodOnNavy:'#8fb8ff', badOnNavy:'#ff9aa9', flat:'#8a9ab5' };
 const GRADE_COL = { A:'#1d57b8', B:'#6e93d6', C:'#d4a72c', D:'#d9822b', F:'#b8334a', '–':'#8a9ab5' };
 function xGrade(v, target){ if(v===null||v===undefined||isNaN(v)) return '–'; const d = target - v; return d<=0 ? 'A' : d<=1 ? 'B' : d<=2 ? 'C' : d<=3 ? 'D' : 'F'; }
 XL.good = XG.good; XL.bad = XG.bad; // deltas in exports: green / red
@@ -3935,7 +3945,7 @@ function xInfo169(LOGO){
   if(!worst.length) s4 += `<text x="${wx}" y="72" font-size="17" font-weight="600" fill="${XG.good}">${dcs.length ? '✓ ทุก DC ถึงเป้า KPI3' : 'ไม่มี DC ที่มี ≥' + XMIN + ' บิล'}</text>`;
   b += panel(3, 'เกรด DC ตาม KPI3' + (f.zone ? ' · ภาค ' + f.zone : ''), 'A ถึงเป้า · B ≤1pt · C ≤2pt · D ≤3pt · F >3pt', s4 + '</svg>');
   // ---- footer ----
-  b += `<rect y="${H-foot}" width="${W}" height="${foot}" fill="#0a2a5e"/><rect y="${H-foot}" width="${W}" height="3" fill="#d4af37"/><text x="${W/2}" y="${H-foot/2+6}" text-anchor="middle" font-size="14.5" fill="#dfe8f7">KPI1 = เข้ารับได้ไม่นับยกเลิกโดยบริษัท · KPI2 = สำเร็จในวันนัดแรก (เลื่อนเพราะลูกค้าถือว่าตรง) · KPI3 = เข้ารับสำเร็จ · ตัดสาเหตุลูกค้า · วันทำการ จ.–ส. · ยกเลิกนับตามวันสร้างบิล · ผลต่าง: เขียว = ดีขึ้น แดง = แย่ลง</text>`;
+  b += `<rect y="${H-foot}" width="${W}" height="${foot}" fill="#0a2a5e"/><rect y="${H-foot}" width="${W}" height="3" fill="#d4af37"/><text x="${W/2}" y="${H-foot/2+6}" text-anchor="middle" font-size="14.5" fill="#dfe8f7">KPI1 = เข้ารับได้ไม่นับยกเลิกโดยบริษัท · KPI2 = สำเร็จในวันนัดแรก (เลื่อนเพราะลูกค้าถือว่าตรง) · KPI3 = เข้ารับสำเร็จ · ตัดสาเหตุลูกค้า · วันทำการ จ.–ส. · ยกเลิกนับตามวันสร้างบิล · ผลต่าง: น้ำเงิน = ดีขึ้น แดง = แย่ลง</text>`;
   return xWrap(W, H, b);
 }
 const __doExport0 = doExport;
