@@ -3746,7 +3746,7 @@ function xLevelRows(level, opt={}){
   return rows.map(r=>{
     const c = cx.has(r.key) ? cxAgg(cx.get(r.key)) : null, cp = cxp.has(r.key) ? cxAgg(cxp.get(r.key)) : null;
     const zone = level==='dc' ? (RECORDS.find(x=>x.dcCode===r.key)||{}).zone : r.key;
-    return { ...r, zone, p: prev ? prev.get(r.key) || null : null, cancel: c ? c.rateBills : null, cancelN: c ? c.bills : 0, pcancel: cp ? cp.rateBills : null };
+    return { ...r, zone, p: prev ? prev.get(r.key) || null : null, cancel: c ? c.rateBills : null, cancelN: c ? c.bills : 0, pcancel: cp ? cp.rateBills : null, cx:c, pcx:cp };
   });
 }
 function xVal(r, k){ return k==='cancel' ? r.cancel : r[k]; }
@@ -3849,36 +3849,57 @@ xSummaryText = function(){
 
 /* ---------- ตารางรวมทุกมิติ 1 หน้า: ภาค / DC เรียงจากดีไปแย่ (15 ธ.ค. 2569) ----------
    ใช้ xLevelRows / analyze / cxAgg เดิม ไม่มีสูตรใหม่ · หน้าตาตามตารางอันดับภาคบนเว็บ + % บิลยกเลิก */
-const XT_COLS = [
-  { k:'total',    g:'ปริมาณ',  t:'บิล',        w:1.12, f:v=>fmtNum(v) },
-  { k:'totalQty', g:'ปริมาณ',  t:'กล่อง',      w:1.12,  f:v=>fmtNum(v) },
-  { k:'totalFee', g:'ปริมาณ',  t:'รายได้ (฿)',  w:1.5, f:v=>fmtNum(v) },
-  { k:'kpi1',     g:'KPI (%)', t:'KPI1 เข้ารับได้ทั้งหมด', w:1.6, pct:true },
-  { k:'kpi2',     g:'KPI (%)', t:'KPI2 ตรงวันนัด',       w:1.3, pct:true },
-  { k:'kpi3',     g:'KPI (%)', t:'KPI3 เข้ารับสำเร็จ',     w:1.35, pct:true },
-  { k:'cancel',   g:'ยกเลิก (ต่ำ = ดี)', t:'% บิลยกเลิก', w:1.25, pct:true, low:true },
+const XT_COLS = [   // w = ความกว้าง, s = ชื่อสั้น (หัวข้อการเรียง), t2 = บรรทัดที่สองของหัวคอลัมน์
+  { k:'total',     g:'ปริมาณ',  t:'บิล',       s:'บิล',     w:98,  f:v=>fmtNum(v) },
+  { k:'totalQty',  g:'ปริมาณ',  t:'กล่อง',     s:'กล่อง',   w:100, f:v=>fmtNum(v) },
+  { k:'totalFee',  g:'ปริมาณ',  t:'รายได้ (฿)', s:'รายได้',  w:130, f:v=>fmtNum(v) },
+  { k:'kpi1',      g:'KPI (%)', t:'KPI1', t2:'เข้ารับได้ทั้งหมด', s:'KPI1', w:103, pct:true },
+  { k:'kpi2',      g:'KPI (%)', t:'KPI2', t2:'ตรงวันนัด',       s:'KPI2', w:103, pct:true },
+  { k:'kpi3',      g:'KPI (%)', t:'KPI3', t2:'เข้ารับสำเร็จ',     s:'KPI3', w:103, pct:true },
+  { k:'cancel',    g:'% บิลยกเลิก (ต่ำ = ดี)', t:'รวม',    s:'% ยกเลิกรวม',   w:90, pct:true, low:true },
+  { k:'cancelNim', g:'% บิลยกเลิก (ต่ำ = ดี)', t:'Nim',    s:'% ยกเลิก Nim',  w:90, pct:true, low:true },
+  { k:'cancelCus', g:'% บิลยกเลิก (ต่ำ = ดี)', t:'ลูกค้า',  s:'% ยกเลิกลูกค้า', w:90, pct:true, low:true },
 ];
+const xtName = c => c.low ? c.s : c.t + (c.t2 ? ' ' + c.t2 : '');
+/* % ยกเลิกแยกสาเหตุ = บิลยกเลิกจากสาเหตุนั้น ÷ บิลทั้งหมดที่สร้างในช่วง (ฐานเดียวกับ % รวม)
+   Nim = Nim Express + B031 พนักงาน · ลูกค้า = ลูกค้า + B031 ลูกค้า (กลุ่มเดียวกับหน้าวิเคราะห์บิลยกเลิก) */
+const xtCx = (o, k) => !o || !o.bills ? null : (k==='cancelNim' ? o.nim + o.staff : o.customer) / o.bills * 100;
+const xtV = (r, k) => k==='cancelNim' || k==='cancelCus' ? xtCx(r.cx, k) : xVal(r, k);
+const xtPV = (r, k) => k==='cancelNim' || k==='cancelCus' ? xtCx(r.pcx, k) : xPrevVal(r, k);
+/* การเรียง: ผู้ใช้กำหนดเอง 3 ชั้น · rev = กลับทิศ */
+const XT_SORT = [...XT_COLS.map(c=>({ k:c.k, s:c.s, t:xtName(c), dir: c.pct ? ['ดีไปแย่','แย่ไปดี'] : ['มากไปน้อย','น้อยไปมาก'] })), { k:'zone', s:'ภาค', t:'ภาค (จัดกลุ่ม)', dir:['ก–ฮ','ฮ–ก'] }, { k:'label', s:'ชื่อ', t:'ชื่อ', dir:['ก–ฮ','ฮ–ก'] }];
+const xtS = k => XT_SORT.find(x=>x.k===k);
+const XT_SORT0 = () => [{ k:'kpi3', rev:false }, { k:'totalFee', rev:false }, { k:'', rev:false }];
 const XT_LV = [['dc','ราย DC · 1 หน้า'], ['zone','รายภาค · 1 หน้า'], ['one','ภาค + DC รวมใน 1 หน้า'], ['both','ภาค และ DC แยก 2 ภาพ']];
 const XT_PR = [['','รวม','All'], ['AB','แห้ง (AB)','Dry'], ['CC','เย็น (CC)','Cold']];   // เลือกได้หลายแบบ · 1 แบบ = 1 ชุดภาพ/ชีต
-const XT = { prods:[''], lv:'dc', sort:'kpi3', cols:XT_COLS.map(c=>c.k), delta:true, cards:true };
+const XT = { prods:[''], lv:'dc', sorts:XT_SORT0(), v:2, cols:XT_COLS.map(c=>c.k), delta:true, cards:true };
 try{ const o = JSON.parse(localStorage.getItem('nimex-d2d-xt') || 'null');
-  if(o){ if(XT_LV.some(x=>x[0]===o.lv)) XT.lv = o.lv; if(XIND[o.sort]) XT.sort = o.sort; if(Array.isArray(o.cols)) XT.cols = XT_COLS.map(c=>c.k).filter(k=>o.cols.includes(k)); XT.delta = o.delta !== false; XT.cards = o.cards !== false; } }catch(e){}
+  if(o){ if(XT_LV.some(x=>x[0]===o.lv)) XT.lv = o.lv; if(o.v !== 2){ if(xtS(o.sort)) XT.sorts[0].k = o.sort; if(Array.isArray(o.cols) && o.cols.includes('cancel')) o.cols.push('cancelNim','cancelCus'); }   // ค่าที่จำไว้จาก v10
+    if(Array.isArray(o.sorts) && o.sorts.length===3 && o.sorts[0] && xtS(o.sorts[0].k)) XT.sorts = o.sorts.map(x=>({ k: x && xtS(x.k) ? x.k : '', rev: !!(x && x.rev) }));
+    if(Array.isArray(o.cols)) XT.cols = XT_COLS.map(c=>c.k).filter(k=>o.cols.includes(k)); XT.delta = o.delta !== false; XT.cards = o.cards !== false; } }catch(e){}
 const xtR1 = v => v===null||v===undefined||isNaN(v) ? null : Math.round(v*10)/10;   // เรียงตามค่าที่แสดง (ทศนิยม 1 ตำแหน่ง)
 function xtRows(level, prod){
-  const k = XT.sort;   // ค่าเท่ากัน → รายได้ (บาท) มากไปน้อย (เจ้าของ 15 ธ.ค.)
+  const by = XT.sorts.filter(x=>x.k);
   return xLevelRows(level, { product:prod }).sort((a,b)=>{
-    const x = xtR1(xVal(a,k)), y = xtR1(xVal(b,k));
-    if(x!==y){ if(x===null) return 1; if(y===null) return -1; return XIND[k].low ? x-y : y-x; }
+    for(const { k, rev } of by){
+      let d;
+      if(k==='zone' || k==='label') d = String(a[k]||'').localeCompare(String(b[k]||''), 'th');
+      else { const c = XT_COLS.find(x=>x.k===k), x = c.pct ? xtR1(xtV(a,k)) : a[k], y = c.pct ? xtR1(xtV(b,k)) : b[k];
+        if(x===y) continue; if(x===null) return 1; if(y===null) return -1;   // ไม่มีค่า = ท้ายเสมอ
+        d = c.low ? x-y : y-x; }
+      if(d) return rev ? -d : d;
+    }
     return b.totalFee - a.totalFee || b.total - a.total;
   });
 }
+const xtSortTxt = () => 'เรียงตาม ' + XT.sorts.filter(x=>x.k).map((x,i,L)=> (L.length>1 ? (i+1) + ') ' : '') + xtS(x.k).s + ' ' + xtS(x.k).dir[x.rev?1:0]).join('  ');
 function xtTotal(level, prod){   // ขอบเขตเดียวกับแถวในตาราง
   const f = getFilters(), pr = prevRangeFor(f), base = { product:prod, start:f.start, end:f.end, zone: level==='dc' ? f.zone : '', dc:'' };
-  const one = b => { const l = filterRecords(b); return l.length ? { ...analyze(l), cancel:cxAgg(cxScope(b, b.start, b.end)).rateBills } : null; };
+  const one = b => { const l = filterRecords(b); if(!l.length) return null; const cx = cxAgg(cxScope(b, b.start, b.end)); return { ...analyze(l), cancel:cx.rateBills, cx }; };
   const c = one(base), p = pr ? one({ ...base, start:pr.start, end:pr.end }) : null;
-  return c ? { ...c, p, pcancel: p ? p.cancel : null } : null;
+  return c ? { ...c, p, pcancel: p ? p.cancel : null, pcx: p ? p.cx : null } : null;
 }
-function xtDelta(r, k){ const a = xVal(r,k), b = xPrevVal(r,k); return [a,b].some(v=>v===null||v===undefined||isNaN(v)) ? null : a-b; }
+function xtDelta(r, k){ const a = xtV(r,k), b = xtPV(r,k); return [a,b].some(v=>v===null||v===undefined||isNaN(v)) ? null : a-b; }
 /* % เพิ่ม/ลด ของบิล กล่อง รายได้ เทียบช่วงก่อน · ไม่มีฐาน (0 หรือไม่มีข้อมูล) = ไม่แสดง */
 function xtPct(r, k){ const b = r.p && r.p[k]; return b ? (r[k]-b)/b*100 : null; }
 const xtPctTxt = d => Math.abs(d) < .05 ? '▬' : (d>0?'▲':'▼') + (Math.abs(d) >= 999.5 ? '>999' : Math.abs(d).toFixed(Math.abs(d) >= 99.95 ? 0 : 1)) + '%';
@@ -3904,27 +3925,27 @@ function xtCards(tx, m, iw, y, prod, kcol){
 }
 const xtLevels = () => XT.lv==='one' || XT.lv==='both' ? ['zone','dc'] : [XT.lv];
 function xtSvg(levels, LOGO, prod){
-  const W = 1240, A4 = 1754, m = 32, iw = W-2*m, head = 146, foot = 62, gap = 18, f = getFilters(), pl = xPeriodLabels();
+  const W = 1240, A4 = 1754, m = 24, iw = W-2*m, head = 146, foot = 80, gap = 18, f = getFilters(), pl = xPeriodLabels();
   const cols = XT_COLS.filter(c=>XT.cols.includes(c.k)), secs = levels.map(lv=>({ lv, rows:xtRows(lv, prod), tot:xtTotal(lv, prod) }));
   if(!secs.some(x=>x.tot && x.tot.p)) pl.prev = '';
-  const many = secs.length > 1, g1 = many ? 26 : 32, g2 = many ? 28 : 36, nAll = secs.reduce((s,x)=>s+x.rows.length+1, 0);
+  const many = secs.length > 1, g1 = many ? 26 : 32, two = cols.some(c=>c.t2), g2 = two ? (many ? 36 : 44) : many ? 28 : 36, nAll = secs.reduce((s,x)=>s+x.rows.length+1, 0);
   const cardsH = XT.cards && levels.length===1 && levels[0]==='zone' && secs[0].tot ? 2*xtCardH(prod) + XT_CARD.g + gap : 0;
   const fixed = cardsH + head + foot + gap*(secs.length+1) + secs.length*(g1+g2);
   const rh = Math.min(secs.every(x=>x.lv==='zone') ? 60 : 48, (A4-fixed)/nAll), H = Math.round(Math.max(560, Math.min(A4, fixed + rh*nAll)));
-  const stack = rh >= 42, fs = Math.max(8, Math.min(18, stack ? 18 : rh*.62)), ds = stack ? 13 : fs*.82, hs = many ? 13 : 14.5;
+  const stack = rh >= 42, fs = Math.max(8, Math.min(stack ? 18 : cols.length > 8 ? 13.9 : 18, stack ? 18 : rh*.62)), ds = stack ? 13 : fs*.82, hs = many ? 13 : 14.5;
   const tx = (x,y,s,z,w,c,a)=>`<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${z.toFixed(1)}" font-weight="${w}" fill="${c}" text-anchor="${a||'middle'}">${xe(s)}</text>`;
   const kcol = (c,v)=>{ if(c.low) return '#0b1f3f'; if(v===null||v===undefined||isNaN(v)) return '#8a9ab5'; const d = TARGETS[c.k]-v; return d<=0 ? '#1d57b8' : d<=1 ? '#a87a00' : d<=2 ? '#d9762b' : '#b8334a'; };
   let y = head + gap, b = '', small = false;
   if(cardsH){ b += xtCards(tx, m, iw, y, prod, kcol); y += cardsH; }
   secs.forEach(sec=>{
-    const dc = sec.lv==='dc', xN0 = m+46, zw = dc ? 82 : 0, nw = cols.length ? 158 : iw-46-zw, x0 = xN0+nw+zw, sw = cols.reduce((s,c)=>s+c.w,0) || 1;
+    const dc = sec.lv==='dc', xN0 = m+46, zw = dc ? 82 : 0, nw = cols.length ? 156 : iw-46-zw, x0 = xN0+nw+zw, sw = cols.reduce((s,c)=>s+c.w,0) || 1;
     let cx = x0; const C = cols.map(c=>{ const w = (m+iw-x0)*c.w/sw, o = { ...c, x:cx, cw:w }; cx += w; return o; });
     const th = g1+g2, h = th + rh*(sec.rows.length+1);
     b += `<rect x="${m}" y="${y}" width="${iw}" height="${h}" fill="#fff"/><rect x="${m}" y="${y}" width="${iw}" height="${th}" fill="#0a2a5e"/><rect x="${x0}" y="${y+g1}" width="${m+iw-x0}" height="${g2}" fill="#123f8c"/>`;
     b += tx(m+23, y+th/2+5, '#', hs, 600, '#fff') + tx(xN0+8, y+th/2+5, dc ? 'DC' : 'ภาค', hs+1, 600, '#fff', 'start') + (dc ? tx(xN0+nw+6, y+th/2+5, 'ภาค', hs, 600, '#fff', 'start') : '');
     const G = []; C.forEach(c=>{ const g = G[G.length-1]; if(g && g.g===c.g) g.w += c.cw; else G.push({ g:c.g, x:c.x, w:c.cw }); });
     G.forEach(g=>{ b += tx(g.x+g.w/2, y+g1/2+5, g.g, hs, 600, '#fff') + `<rect x="${g.x}" y="${y+g1-2}" width="${g.w}" height="2.5" fill="#d4af37"/><rect x="${g.x}" y="${y}" width="1" height="${g1}" fill="#3a5a92"/>`; });
-    C.forEach(c=>{ const on = c.k===XT.sort; b += tx(c.x+c.cw/2, y+g1+g2/2+5, c.t, hs, 600, on ? '#f0d57a' : '#fff') + (on ? `<rect x="${c.x}" y="${y+th-4}" width="${c.cw}" height="4" fill="#d4af37"/>` : ''); });
+    C.forEach(c=>{ const on = c.k===XT.sorts[0].k, hc = on ? '#f0d57a' : '#fff', hx = c.x+c.cw/2; b += (c.t2 ? tx(hx, y+g1+g2/2-2, c.t, hs, 600, hc) + tx(hx, y+g1+g2/2+(many?11:13), c.t2, many?11:12, 400, hc) : tx(hx, y+g1+g2/2+5, c.t, hs, 600, hc)) + (on ? `<rect x="${c.x}" y="${y+th-4}" width="${c.cw}" height="4" fill="#d4af37"/>` : ''); });
     y += th;
     const line = (r, i, tot)=>{
       const yy = y + i*rh, mid = yy + rh/2, base = mid + fs*.36, few = !tot && r.total < XMIN; if(few) small = true;
@@ -3933,17 +3954,17 @@ function xtSvg(levels, LOGO, prod){
       b += tx(xN0+8, base, tot ? (dc && f.zone ? 'รวมภาค '+f.zone : dc ? 'รวมทุก DC' : 'รวมทุกภาค') : r.label + (few ? ' *' : ''), fs, 600, tot ? '#0a2a5e' : '#1d57b8', 'start');
       if(dc && !tot) b += tx(xN0+nw+6, base, r.zone||'–', fs*.9, 400, '#55657f', 'start');
       C.forEach(c=>{
-        const v = c.pct ? xVal(r,c.k) : r[c.k], mx = c.x+c.cw/2;
-        if(!c.pct){ const q = XT.delta ? xtPct(r,c.k) : null, vw = tot?600:400, vx = c.x + c.cw*(c.k==='totalFee' ? .56 : .48);
+        const v = c.pct ? xtV(r,c.k) : r[c.k], mx = c.x+c.cw/2;
+        if(!c.pct){ const q = XT.delta ? xtPct(r,c.k) : null, vw = tot?600:400, vx = c.x + c.cw*(c.k==='totalFee' ? .54 : .47);
           const qc = q===null ? '' : Math.abs(q) < .05 ? '#6b7a94' : q>0 ? '#1d57b8' : '#b8334a';
           if(stack) b += q===null ? tx(mx, base, c.f(v), fs, vw, '#0b1f3f') : tx(mx, mid-1, c.f(v), fs, vw, '#0b1f3f') + tx(mx, mid+17, xtPctTxt(q), ds, 500, qc);
           else if(!XT.delta) b += tx(mx, base, c.f(v), fs, vw, '#0b1f3f');
           else b += tx(vx, base, c.f(v), fs, vw, '#0b1f3f', 'end') + (q===null ? '' : tx(vx+7, base, xtPctTxt(q), ds, 500, qc, 'start'));
           return; }
         const d = XT.delta ? xtDelta(r,c.k) : null, t = fmtPct(v), col = kcol(c,v);
-        if(d===null){ b += XT.delta && !stack ? tx(mx+2, base, t, fs, 700, col, 'end') : tx(mx, base, t, fs, 700, col); return; }
+        if(d===null){ b += XT.delta && !stack ? tx(mx-2, base, t, fs, 700, col, 'end') : tx(mx, base, t, fs, 700, col); return; }
         const flat = Math.abs(d) < .05, dt = flat ? '▬' : (d>0?'▲':'▼') + Math.abs(d).toFixed(1), dcol = flat ? '#6b7a94' : (c.low ? d<0 : d>0) ? '#1d57b8' : '#b8334a';
-        b += stack ? tx(mx, mid-1, t, fs, 700, col) + tx(mx, mid+17, dt, ds, 500, dcol) : tx(mx+2, base, t, fs, 700, col, 'end') + tx(mx+10, base, dt, ds, 500, dcol, 'start');
+        b += stack ? tx(mx, mid-1, t, fs, 700, col) + tx(mx, mid+17, dt, ds, 500, dcol) : tx(mx-2, base, t, fs, 700, col, 'end') + tx(mx+5, base, dt, ds, 500, dcol, 'start');
       });
     };
     sec.rows.forEach((r,i)=> line(r,i,false)); if(sec.tot) line(sec.tot, sec.rows.length, true); else b += tx(W/2, y+rh/2+6, 'ไม่มีข้อมูลในช่วงที่เลือก', 16, 400, '#55657f');
@@ -3953,11 +3974,12 @@ function xtSvg(levels, LOGO, prod){
   const title = levels.length > 1 ? 'ผลรายภาค และราย DC' : levels[0]==='dc' ? 'ผลราย DC' : 'ผลรายภาค', ptxt = prod==='CC' ? ' · เย็น' : prod==='AB' ? ' · แห้ง' : '';
   const scope = [levels.includes('dc') && f.zone ? 'DC ในภาค ' + f.zone : '', prod==='CC' ? 'สินค้าเย็น (CC)' : prod==='AB' ? 'สินค้าแห้ง (AB)' : 'รวมแห้ง + เย็น'].filter(Boolean).join(' · ');
   const hd = `<rect width="${W}" height="${head-5}" fill="#0a2a5e"/><rect y="${head-5}" width="${W}" height="5" fill="#d4af37"/><rect x="${m}" y="26" width="132" height="88" rx="12" fill="#fff"/><image x="${m+9}" y="33" width="114" height="74" href="${LOGO}" preserveAspectRatio="xMidYMid meet"/>`
-    + tx(m+154, 46, 'NIMEX D2D Operation Report · ' + scope, 16, 500, '#e6d79c', 'start') + tx(m+154, 86, title + ptxt, 33, 700, '#fff', 'start') + tx(m+154, 115, `เรียงจากดีไปแย่ ตาม ${XIND[XT.sort].t}${XIND[XT.sort].low?' (ต่ำ = ดี)':''}`, 16, 400, '#dfe8f7', 'start')
+    + tx(m+154, 46, 'NIMEX D2D Operation Report · ' + scope, 16, 500, '#e6d79c', 'start') + tx(m+154, 86, title + ptxt, 33, 700, '#fff', 'start') + tx(m+154, 115, xtSortTxt(), XT.sorts.filter(x=>x.k).length > 2 ? 14 : 16, 400, '#dfe8f7', 'start')
     + `<rect x="${W-m-330}" y="26" width="330" height="88" rx="12" fill="none" stroke="#d4af37" stroke-width="1.5"/>` + tx(W-m-165, 66, pl.cur, 21, 600, '#f0d57a') + tx(W-m-165, 95, pl.prev ? 'เทียบ ' + pl.prev : 'ไม่มีช่วงก่อนหน้า', 15, 400, '#dfe8f7');
   const n1 = `สี KPI เทียบเป้า (KPI1 ${TARGETS.kpi1}% · KPI2 ${TARGETS.kpi2}% · KPI3 ${TARGETS.kpi3}%): น้ำเงิน = ถึงเป้า · ทอง = ขาดไม่เกิน 1 · ส้ม = ขาดไม่เกิน 2 · แดง = ขาดเกิน 2` + (XT.delta && pl.prev ? ' · ▲▼ น้ำเงิน = ดีขึ้น แดง = แย่ลง' : '');
-  const n2 = (XT.delta && pl.prev ? '▲▼ ของบิล/กล่อง/รายได้ = % เพิ่ม-ลด · ของ KPI และ % ยกเลิก = ผลต่างจุด % · ' : '') + 'ค่าเท่ากันเรียงตามรายได้ (บาท) มากไปน้อย · % บิลยกเลิก นับตามวันที่สร้างบิล' + (small ? ` · * บิลน้อยกว่า ${XMIN} ผลแกว่งง่าย` : '');
-  b += tx(m, H-foot+24, n1, 12.5, 400, '#55657f', 'start') + tx(m, H-foot+44, n2, 12.5, 400, '#55657f', 'start');
+  const n2 = (XT.delta && pl.prev ? '▲▼ ของบิล/กล่อง/รายได้ = % เพิ่ม-ลด · ของ KPI และ % ยกเลิก = ผลต่างจุด % · ' : '') + '% บิลยกเลิก นับตามวันที่สร้างบิล' + (small ? ` · * บิลน้อยกว่า ${XMIN} ผลแกว่งง่าย` : '');
+  b += tx(m, H-foot+24, n1, 12.5, 400, '#55657f', 'start') + tx(m, H-foot+43, n2, 12.5, 400, '#55657f', 'start')
+    + (cols.some(c=>c.k==='cancelNim'||c.k==='cancelCus') ? tx(m, H-foot+62, '% ยกเลิกแยกสาเหตุ เทียบบิลทั้งหมด · Nim = Nim Express และพนักงานรับไม่ได้ (B031) · ลูกค้า = สาเหตุลูกค้าทั้งหมด · บิลที่ไม่ระบุสาเหตุนับเฉพาะในช่องรวม', 12.5, 400, '#55657f', 'start') : '');
   return xWrap(W, H, '<rect width="100%" height="100%" fill="#fff"/>' + hd + b);
 }
 const xtProds = () => XT_PR.filter(p=> XT.prods.includes(p[0]));
@@ -3966,28 +3988,32 @@ function xtStamp(){ const f = getFilters(), L = xtLevels(); return 'NIMEX-D2D-' 
 function xtSheets(){
   const pl = xPeriodLabels(), cols = XT_COLS.filter(c=>XT.cols.includes(c.k)), n2 = v => v===null||v===undefined||isNaN(v) ? '' : +(+v).toFixed(2);
   return xtProds().flatMap(([prod,pt])=> xtLevels().map(lv=>{ const dc = lv==='dc', T = xtTotal(lv, prod);
-    const row = (r,i)=>[i, r.label||'รวม', ...(dc?[i===''?'':r.zone||'']:[]), ...cols.flatMap(c=> c.pct ? [n2(xVal(r,c.k)), ...(XT.delta?[n2(xtDelta(r,c.k))]:[])] : [r[c.k], ...(XT.delta?[n2(xtPct(r,c.k))]:[])])];
-    return [(dc?'DC ':'ภาค ') + pt, [['ช่วง', pl.cur], ['เทียบ', T && T.p ? pl.prev : 'ไม่มีช่วงก่อนหน้า'], ['เรียงจากดีไปแย่ ตาม', XIND[XT.sort].t], ['สินค้า', pt],
-      ['อันดับ', dc?'DC':'ภาค', ...(dc?['ภาค']:[]), ...cols.flatMap(c=> c.pct ? [c.t + (c.low?'':' (%)'), ...(XT.delta?['ผลต่าง (pt)']:[])] : [c.t, ...(XT.delta?['เพิ่ม/ลด (%)']:[])])], ...xtRows(lv, prod).map((r,i)=>row(r,i+1)), ...(T?[row(T,'')]:[])]]; }));
+    const row = (r,i)=>[i, r.label||'รวม', ...(dc?[i===''?'':r.zone||'']:[]), ...cols.flatMap(c=> c.pct ? [n2(xtV(r,c.k)), ...(XT.delta?[n2(xtDelta(r,c.k))]:[])] : [r[c.k], ...(XT.delta?[n2(xtPct(r,c.k))]:[])])];
+    return [(dc?'DC ':'ภาค ') + pt, [['ช่วง', pl.cur], ['เทียบ', T && T.p ? pl.prev : 'ไม่มีช่วงก่อนหน้า'], ['การเรียง', xtSortTxt()], ['สินค้า', pt],
+      ['อันดับ', dc?'DC':'ภาค', ...(dc?['ภาค']:[]), ...cols.flatMap(c=> c.pct ? [xtName(c) + (c.low?'':' (%)'), ...(XT.delta?['ผลต่าง (pt)']:[])] : [c.t, ...(XT.delta?['เพิ่ม/ลด (%)']:[])])], ...xtRows(lv, prod).map((r,i)=>row(r,i+1)), ...(T?[row(T,'')]:[])]]; }));
 }
 function xtBox(){
   const host = document.querySelector('#xModal .x-btns'); if(!host) return;
   const old = document.getElementById('xtBox'); if(old) old.remove();
   XT.prods = [getFilters().product || ''];   // ตั้งต้นตามตัวกรองสินค้าบนหน้า
   const d = document.createElement('div'); d.id = 'xtBox'; const opt = (L,v)=> L.map(([k,t])=>`<option value="${k}"${k===v?' selected':''}>${t}</option>`).join('');
-  d.innerHTML = `<b>ตารางรวมทุกมิติ · เรียงจากดีไปแย่</b>
-    <div class="xt-row"><label>ส่งออก <select data-xt="lv">${opt(XT_LV, XT.lv)}</select></label><label>เรียงตาม <select data-xt="sort">${opt(Object.keys(XIND).map(k=>[k, XIND[k].t]), XT.sort)}</select></label></div>
+  d.innerHTML = `<b>ตารางรวมทุกมิติ</b>
+    <div class="xt-row"><label>ส่งออก <select data-xt="lv">${opt(XT_LV, XT.lv)}</select></label></div>
+    <div class="xt-h">การเรียง (ถ้าชั้นแรกเท่ากัน ใช้ชั้นถัดไป)</div><div class="xt-sorts" id="xtSorts"></div>
     <div class="xt-h">สินค้า (เลือกได้หลายแบบ · แยกภาพละแบบ)</div><div class="checks xt-pr">${XT_PR.map(([k,t])=>`<label><input type="checkbox" data-xtp="${k}"${XT.prods.includes(k)?' checked':''}> ${t}</label>`).join('')}</div>
-    <div class="xt-h">คอลัมน์</div><div class="checks">${XT_COLS.map(c=>`<label><input type="checkbox" data-xtc="${c.k}"${XT.cols.includes(c.k)?' checked':''}> ${c.t}</label>`).join('')}<label><input type="checkbox" data-xt="delta"${XT.delta?' checked':''}> ▲▼ เทียบช่วงก่อน</label><label><input type="checkbox" data-xt="cards"${XT.cards?' checked':''}> การ์ด 6 KPI หลัก (หน้ารายภาค)</label></div>
+    <div class="xt-h">คอลัมน์</div><div class="checks">${XT_COLS.map(c=>`<label><input type="checkbox" data-xtc="${c.k}"${XT.cols.includes(c.k)?' checked':''}> ${xtName(c)}</label>`).join('')}<label><input type="checkbox" data-xt="delta"${XT.delta?' checked':''}> ▲▼ เทียบช่วงก่อน</label><label><input type="checkbox" data-xt="cards"${XT.cards?' checked':''}> การ์ด 6 KPI หลัก (หน้ารายภาค)</label></div>
     <div class="xt-prev" id="xtPrev" tabindex="0" aria-label="ตัวอย่างก่อนส่งออก"></div>
     <div class="xt-row"><button type="button" class="btn x-gold" data-xtgo="png">บันทึกรูป PNG</button><button type="button" class="btn" data-xtgo="xlsx">Excel</button></div>`;
+  const drawSorts = ()=>{ d.querySelector('#xtSorts').innerHTML = XT.sorts.map((x,i)=>{ const S = xtS(x.k), used = XT.sorts.filter((_,j)=>j!==i).map(z=>z.k);
+    return `<div><span>${i+1}</span><select data-xts="${i}" aria-label="เรียงชั้นที่ ${i+1}">${i ? `<option value="">– ไม่ใช้ –</option>` : ''}${opt(XT_SORT.filter(z=> !used.includes(z.k)).map(z=>[z.k, z.t]), x.k)}</select><select data-xtr="${i}" aria-label="ทิศทางชั้นที่ ${i+1}"${S ? '' : ' disabled'}>${S ? opt(S.dir.map((t,j)=>[String(j), t]), x.rev ? '1' : '0') : '<option>–</option>'}</select></div>`; }).join(''); };
+  drawSorts();
   host.after(d);
   let tk = 0;
   const prev = async()=>{ const my = ++tk, LOGO = await xLogo(); if(my!==tk) return; const el = d.querySelector('#xtPrev'); el.querySelectorAll('img').forEach(i=> URL.revokeObjectURL(i.src));
     el.innerHTML = ''; d.querySelectorAll('[data-xtgo]').forEach(b=> b.disabled = !XT.cols.length || !XT.prods.length); if(!XT.prods.length){ el.textContent = 'เลือกสินค้าอย่างน้อย 1 แบบ'; return; } if(!XT.cols.length){ el.textContent = 'เลือกอย่างน้อย 1 คอลัมน์'; return; }
     xtPages(LOGO).forEach(p=>{ const i = new Image(); i.alt = 'ตัวอย่างตาราง ' + p.n; i.src = URL.createObjectURL(new Blob([p.c.svg], { type:'image/svg+xml' })); el.appendChild(i); }); };
-  d.addEventListener('change', e=>{ const t = e.target, c = t.dataset.xtc, k = t.dataset.xt, p = t.dataset.xtp;
-    if(p !== undefined) XT.prods = XT_PR.map(x=>x[0]).filter(x=> x===p ? t.checked : XT.prods.includes(x)); else if(c) XT.cols = XT_COLS.map(x=>x.k).filter(x=> x===c ? t.checked : XT.cols.includes(x)); else if(k==='delta' || k==='cards') XT[k] = t.checked; else if(k) XT[k] = t.value;
+  d.addEventListener('change', e=>{ const t = e.target, c = t.dataset.xtc, k = t.dataset.xt, p = t.dataset.xtp, si = t.dataset.xts, ri = t.dataset.xtr;
+    if(si !== undefined){ XT.sorts[+si] = { k:t.value, rev:false }; drawSorts(); d.querySelector(`[data-xts="${si}"]`).focus(); } else if(ri !== undefined) XT.sorts[+ri].rev = t.value==='1'; else if(p !== undefined) XT.prods = XT_PR.map(x=>x[0]).filter(x=> x===p ? t.checked : XT.prods.includes(x)); else if(c) XT.cols = XT_COLS.map(x=>x.k).filter(x=> x===c ? t.checked : XT.cols.includes(x)); else if(k==='delta' || k==='cards') XT[k] = t.checked; else if(k) XT[k] = t.value;
     try{ localStorage.setItem('nimex-d2d-xt', JSON.stringify(XT)); }catch(_){} prev(); });
   d.addEventListener('click', async e=>{ const b = e.target.closest('[data-xtgo]'); if(!b) return; const B = d.querySelectorAll('[data-xtgo]'); B.forEach(x=> x.disabled = true); xSay('กำลังสร้างไฟล์…');
     try{ await document.fonts.ready; const st = xtStamp();
