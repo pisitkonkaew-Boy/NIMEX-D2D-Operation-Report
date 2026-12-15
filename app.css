@@ -353,3 +353,16 @@ table.fixed-cols thead th.grp{white-space:nowrap}
 .ap-libi{border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px;background:var(--panel)}
 .ap-libi small{color:var(--muted)}.ap-libi label{font-size:12.5px;color:var(--muted);display:flex;flex-direction:column;gap:3px}
 .ap-libi input,.ap-libi textarea{border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--bg);color:var(--ink);font-size:13.5px;resize:vertical}
+
+/* ตารางรวมทุกมิติ ในหน้าแชร์/ส่งออก */
+#xtBox{display:grid;gap:10px;border:1.5px solid #d4af37;border-radius:12px;padding:12px;margin-top:8px}
+#xtBox .xt-row{display:flex;flex-wrap:wrap;gap:10px}
+#xtBox .xt-row label{display:grid;gap:4px;font-size:14px;flex:1 1 200px}
+#xtBox select{padding:8px;border:1px solid var(--line,#dbe3f0);border-radius:9px;background:var(--panel,#fff);color:var(--ink,#0b1f3f);font:inherit}
+#xtBox .xt-row .btn{flex:1 1 140px}
+#xtBox .xt-prev{max-height:340px;overflow:auto;border:1px solid var(--line,#dbe3f0);border-radius:9px}
+#xtBox .xt-prev img{display:block;width:100%;height:auto}
+#xtBox .xt-prev img+img{margin-top:10px}
+#xtBox .xt-h{font-size:14px;font-weight:600}
+#xtBox .checks{margin:0}
+#xtBox .xt-pr{grid-template-columns:repeat(3,minmax(0,1fr))}
