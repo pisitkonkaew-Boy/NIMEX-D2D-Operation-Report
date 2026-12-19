@@ -532,6 +532,7 @@ function computeKpiSet(f){
 
 function prevPeriodRange(start, end){
   if(!start || !end) return null;
+  const c = cmpRange(start, end); if(c) return c;   // ช่วงเทียบที่ผู้ใช้เลือก (แถบช่วงเวลา)
   if(PER.auto && start === PER.start && end === PER.end) return { start:PER.prevStart, end:PER.prevEnd }; // equal working days
   const s = new Date(start), e = new Date(end);
   const lenMs = e - s;
@@ -2616,6 +2617,17 @@ document.getElementById('btnPwSave').addEventListener('click', submitPw);
             a complete month is compared with the complete previous month.
    The KPI formulas are unchanged: the period only sets the date range (fStart/fEnd) the original code already uses.
    Typing dates by hand = custom range (original "previous range of equal length" comparison). */
+/* ช่วงที่ใช้เทียบ (19 ธ.ค. 2569): auto = ช่วงก่อนหน้าแบบเดิม · wlast = ย้อน 7 วัน · mlast = วันเดียวกันของเดือนก่อน · custom = เลือกวันเอง
+   ใช้กับทุกหน้าและไฟล์ส่งออกผ่าน prevRangeFor / prevPeriodRange · จำเฉพาะในแท็บนี้ (รีเฟรชแล้วกลับเป็นอัตโนมัติ) */
+const CMP = { mode:'auto', start:'', end:'' };
+function pMonthBack(s){ const [y,m,d] = s.split('-').map(Number), last = new Date(y, m-1, 0).getDate(); return pISO(new Date(y, m-2, Math.min(d, last))); }
+function cmpRange(start, end){
+  if(!start || !end) return null;
+  if(CMP.mode === 'custom' && CMP.start && CMP.end) return CMP.start <= CMP.end ? { start:CMP.start, end:CMP.end } : { start:CMP.end, end:CMP.start };
+  if(CMP.mode === 'wlast') return { start:pAdd(start,-7), end:pAdd(end,-7) };
+  if(CMP.mode === 'mlast') return { start:pMonthBack(start), end:pMonthBack(end) };
+  return null;
+}
 const PER = { kind:'month', auto:true, start:'', end:'', prevStart:'', prevEnd:'', workDays:0, _for:null, _n:-1 };
 const pISO = d => toISODate(d);
 const pDate = s => new Date(s + 'T00:00:00');
@@ -2706,7 +2718,7 @@ function dropSundayRows(rows, period){
   window.__trendKeys = out.map(r=>r.key);
   return out;
 }
-function prevRangeFor(f){ return perIsActive(f) ? { start:PER.prevStart, end:PER.prevEnd } : prevPeriodRange(f.start, f.end); }
+function prevRangeFor(f){ const c = cmpRange(f.start, f.end); if(c) return c; return perIsActive(f) ? { start:PER.prevStart, end:PER.prevEnd } : prevPeriodRange(f.start, f.end); }
 
 /* period bar under the page title */
 function renderPeriodBar(){
@@ -2718,21 +2730,41 @@ function renderPeriodBar(){
   const kindTH = { day:'วัน', week:'สัปดาห์', month:'เดือน' }[PER.kind];
   if(perIsActive(f)){
     cur.textContent = `${kindTH}นี้: ${pLabelRange(PER.start, PER.end)} · ${PER.workDays} วันทำการ`;
-    const prevN = filterRecords({ ...f, start:PER.prevStart, end:PER.prevEnd }).length;
-    cmp.textContent = `เทียบ: ${pLabelRange(PER.prevStart, PER.prevEnd)}` + (prevN ? '' : ' (ไม่มีข้อมูล)');
+    const pr = prevRangeFor(f), prevN = filterRecords({ ...f, start:pr.start, end:pr.end }).length;
+    cmp.textContent = `เทียบ: ${pLabelRange(pr.start, pr.end)}` + (prevN ? '' : ' (ไม่มีข้อมูล)');
     cmp.classList.toggle('admin-info', !prevN);
     document.getElementById('perPrev').disabled = periodRange(PER.kind, PER.kind==='month' ? pISO(new Date(+PER.start.slice(0,4), +PER.start.slice(5,7)-2, 1)) : pAdd(PER.start, PER.kind==='week'?-7:-1)).end < dataMinDate();
     document.getElementById('perNext').disabled = PER.end >= dataMaxDate();
     ['perPrev','perNext'].forEach(id=> document.getElementById(id).style.display = '');
   } else {
     cur.textContent = (f.start || f.end) ? `กำหนดเอง: ${f.start ? pLabelRange(f.start, f.end || f.start) : '… – ' + f.end}` : 'ทุกช่วงเวลา';
-    const pr = prevPeriodRange(f.start, f.end);
-    cmp.textContent = pr ? `เทียบ: ${pLabelRange(pr.start, pr.end)}` : 'ไม่มีช่วงเทียบ';
-    cmp.classList.remove('admin-info');
+    const pr = prevPeriodRange(f.start, f.end), prevN = pr ? filterRecords({ ...f, start:pr.start, end:pr.end }).length : 0;
+    cmp.textContent = pr ? `เทียบ: ${pLabelRange(pr.start, pr.end)}` + (prevN ? '' : ' (ไม่มีข้อมูล)') : 'ไม่มีช่วงเทียบ';
+    cmp.classList.toggle('admin-info', !!pr && !prevN);
     ['perPrev','perNext'].forEach(id=> document.getElementById(id).style.display = 'none');
   }
 }
+function cmpSync(){   // แสดง/ซ่อนช่องวันที่ และเติมค่าตั้งต้น
+  const sel = document.getElementById('cmpMode'); if(!sel) return;
+  sel.value = CMP.mode; document.getElementById('cmpDates').hidden = CMP.mode !== 'custom';
+  document.getElementById('cmpStart').value = CMP.start; document.getElementById('cmpEnd').value = CMP.end;
+}
+function wireCompare(){
+  const sel = document.getElementById('cmpMode'); if(!sel) return;
+  sel.addEventListener('change', ()=>{
+    if(sel.value === 'custom' && !(CMP.start && CMP.end)){   // เริ่มจากช่วงเทียบที่ใช้อยู่ แล้วค่อยแก้
+      const f = getFilters(), pr = prevRangeFor(f); if(pr){ CMP.start = pr.start; CMP.end = pr.end; }
+    }
+    CMP.mode = sel.value; cmpSync(); onFilterChange();
+  });
+  ['cmpStart','cmpEnd'].forEach(id=> document.getElementById(id).addEventListener('change', e=>{
+    CMP[id==='cmpStart' ? 'start' : 'end'] = e.target.value;
+    if(CMP.start && CMP.end) onFilterChange();
+  }));
+  cmpSync();
+}
 function wirePeriod(){
+  wireCompare();
   document.getElementById('perPrev').addEventListener('click', ()=> shiftPeriod(-1));
   document.getElementById('perNext').addEventListener('click', ()=> shiftPeriod(1));
   ['fStart','fEnd'].forEach(id=> document.getElementById(id).addEventListener('change', ()=>{ PER.auto = false; renderPeriodBar(); }));

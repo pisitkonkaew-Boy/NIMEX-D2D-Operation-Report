@@ -369,3 +369,10 @@ table.fixed-cols thead th.grp{white-space:nowrap}
 #xtBox .xt-sorts{display:grid;gap:6px}
 #xtBox .xt-sorts>div{display:grid;grid-template-columns:20px minmax(0,1.6fr) minmax(0,1fr);gap:8px;align-items:center}
 #xtBox .xt-sorts select{width:100%;min-height:42px}
+
+/* เลือกช่วงเปรียบเทียบ (แถบช่วงเวลา) */
+.cmp-pick{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted)}
+.cmp-pick select,.cmp-dates input{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:4px 10px;font:inherit;font-size:12.5px;min-height:30px}
+.cmp-dates{display:inline-flex;flex-wrap:wrap;gap:6px}
+.cmp-dates[hidden]{display:none}
+.cmp-dates label{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;color:var(--muted)}
